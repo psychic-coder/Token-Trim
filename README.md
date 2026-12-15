@@ -1,36 +1,54 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# TokenTrim
 
-## Getting Started
+TokenTrim is a free LLM cost optimizer for Meterline. It estimates monthly
+spend across six providers and applies model selection, prompt caching, batch
+pricing, smart routing, and Meterline's flat 20% committed-capacity discount
+without counting a token-saving lever twice.
 
-First, run the development server:
+## Requirements
+
+- Node.js 22.12+, 24+, or 26+
+- npm
+
+## Run locally
 
 ```bash
+npm ci
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open [http://localhost:3000](http://localhost:3000). Edit the sample workloads
+to recalculate the estimate, add or remove workloads, and compare model
+alternatives.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+Copy `.env.example` to `.env.local` and set
+`NEXT_PUBLIC_METERLINE_CONTACT_URL` to Meterline's lead form or contact page to
+connect the routing-review call to action. Without it, the call to action
+returns visitors to their estimate.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Verify changes
 
-## Learn More
+```bash
+npm run lint
+npm run typecheck
+npm test
+npm run build
+```
 
-To learn more about Next.js, take a look at the following resources:
+The GitHub Actions workflow runs lint, typecheck, and tests for pushes and pull
+requests to `main`.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Estimator and catalog
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+- [`src/lib/models.ts`](./src/lib/models.ts) contains the typed 18-model catalog
+  and task-specific quality tiers.
+- [`src/lib/cost-engine.ts`](./src/lib/cost-engine.ts) is a deterministic,
+  side-effect-free calculator; it makes no model or network calls.
+- [`PRICING_SOURCES.md`](./PRICING_SOURCES.md) lists the editable prices and
+  official provider pricing references. Verify prices and cache/batch
+  assumptions before using estimates in customer materials.
+- [`MODEL_TIERS.md`](./MODEL_TIERS.md) records tier assignments and benchmark
+  placeholders. Validate them against the workload's own quality evaluations.
 
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+All catalog prices and tier assignments are indicative examples, not provider
+quotes or quality guarantees.
