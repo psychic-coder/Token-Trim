@@ -5,27 +5,15 @@ import {
   ArrowDownRight,
   ArrowRight,
   Check,
-  ChevronDown,
   CircleHelp,
   Cpu,
-  Plus,
   Radar,
   Sparkles,
-  Trash2,
   Zap,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import {
-  MODEL_CATALOG,
-  TASK_TYPES,
-  getModelById,
-  qualityTierLabel,
-  type QualityRequirement,
-  type TaskType,
-} from "@/lib/models";
+import { WorkloadBuilder } from "@/components/WorkloadBuilder";
 import { optimizeWorkloads, type WorkloadLine } from "@/lib/cost-engine";
 
 const INITIAL_WORKLOADS: WorkloadLine[] = [
@@ -70,21 +58,6 @@ const INITIAL_WORKLOADS: WorkloadLine[] = [
   },
 ];
 
-const TASK_LABELS: Record<TaskType, string> = {
-  chat: "Chat",
-  classification: "Classification",
-  summarisation: "Summarisation",
-  code: "Code",
-  rag: "RAG",
-  agentic: "Agentic",
-};
-
-const QUALITY_LABELS: Record<QualityRequirement, string> = {
-  frontier: "Frontier only",
-  good_enough: "Strong mid-tier or better",
-  cheapest: "Any quality tier",
-};
-
 const formatMoney = (value: number) =>
   new Intl.NumberFormat("en-US", {
     style: "currency",
@@ -101,217 +74,6 @@ const formatCompactMoney = (value: number) =>
   }).format(value);
 
 const meterlineContactUrl = process.env.NEXT_PUBLIC_METERLINE_CONTACT_URL;
-
-function WorkloadCard({
-  line,
-  result,
-  onChange,
-  onRemove,
-}: {
-  line: WorkloadLine;
-  result: ReturnType<typeof optimizeWorkloads>["lines"][number];
-  onChange: (patch: Partial<WorkloadLine>) => void;
-  onRemove: () => void;
-}) {
-  const selectedModel = getModelById(line.modelId);
-  const numberField = (
-    label: string,
-    value: number,
-    setValue: (nextValue: number) => void,
-  ) => (
-    <label className="field-label">
-      <span>{label}</span>
-      <span className="input-wrap">
-        <Input
-          type="number"
-          min={0}
-          step={1}
-          value={value}
-          onChange={(event) => {
-            const parsed = Number(event.currentTarget.value);
-            setValue(Number.isFinite(parsed) ? Math.max(0, parsed) : 0);
-          }}
-          aria-label={label}
-        />
-      </span>
-    </label>
-  );
-
-  return (
-    <Card className="workload-card">
-      <CardHeader className="workload-card-header">
-        <div className="flex min-w-0 items-center gap-3">
-          <div className="workload-icon">
-            <Cpu size={18} />
-          </div>
-          <div className="min-w-0 flex-1">
-            <Input
-              aria-label="Workload name"
-              className="workload-name"
-              value={line.name}
-              onChange={(event) =>
-                onChange({ name: event.currentTarget.value })
-              }
-            />
-            <p className="workload-caption">
-              {line.provider} · {selectedModel.name}
-            </p>
-          </div>
-        </div>
-        <div className="flex items-center gap-2">
-          <Badge className="tier-badge">
-            Tier {result.targetQualityTier} target
-          </Badge>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            aria-label={`Remove ${line.name}`}
-            onClick={onRemove}
-            className="remove-button"
-          >
-            <Trash2 size={16} />
-          </Button>
-        </div>
-      </CardHeader>
-      <CardContent className="workload-content">
-        <div className="field-grid">
-          <label className="field-label">
-            <span>Current model</span>
-            <span className="select-wrap">
-              <select
-                value={line.modelId}
-                onChange={(event) => {
-                  const model = getModelById(event.currentTarget.value);
-                  onChange({ modelId: model.id, provider: model.provider });
-                }}
-              >
-                {MODEL_CATALOG.map((model) => (
-                  <option key={model.id} value={model.id}>
-                    {model.provider} · {model.name}
-                  </option>
-                ))}
-              </select>
-              <ChevronDown size={15} aria-hidden="true" />
-            </span>
-          </label>
-          <label className="field-label">
-            <span>Task type</span>
-            <span className="select-wrap">
-              <select
-                value={line.taskType}
-                onChange={(event) =>
-                  onChange({ taskType: event.currentTarget.value as TaskType })
-                }
-              >
-                {TASK_TYPES.map((task) => (
-                  <option key={task} value={task}>
-                    {TASK_LABELS[task]}
-                  </option>
-                ))}
-              </select>
-              <ChevronDown size={15} aria-hidden="true" />
-            </span>
-          </label>
-          <label className="field-label">
-            <span>Quality floor</span>
-            <span className="select-wrap">
-              <select
-                value={line.qualityRequirement}
-                onChange={(event) =>
-                  onChange({
-                    qualityRequirement: event.currentTarget
-                      .value as QualityRequirement,
-                  })
-                }
-              >
-                {Object.entries(QUALITY_LABELS).map(([key, label]) => (
-                  <option key={key} value={key}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-              <ChevronDown size={15} aria-hidden="true" />
-            </span>
-          </label>
-          {numberField("Requests / month", line.requestsPerMonth, (value) =>
-            onChange({ requestsPerMonth: value }),
-          )}
-          {numberField("Input tokens / request", line.avgInputTokens, (value) =>
-            onChange({ avgInputTokens: value }),
-          )}
-          {numberField(
-            "Output tokens / request",
-            line.avgOutputTokens,
-            (value) => onChange({ avgOutputTokens: value }),
-          )}
-        </div>
-
-        <div className="share-grid">
-          {(
-            [
-              ["Cached prefix", "cachedPrefixShare"],
-              ["Batch eligible", "batchShare"],
-            ] as const
-          ).map(([label, key]) => (
-            <label key={key} className="share-control">
-              <span className="share-label">
-                {label}
-                <strong>{Math.round(line[key] * 100)}%</strong>
-              </span>
-              <input
-                type="range"
-                min={0}
-                max={100}
-                step={5}
-                value={Math.round(line[key] * 100)}
-                onChange={(event) =>
-                  onChange({ [key]: Number(event.currentTarget.value) / 100 })
-                }
-                aria-label={`${label} share`}
-              />
-            </label>
-          ))}
-        </div>
-
-        <div className="workload-result">
-          <div>
-            <span className="result-label">Optimized model</span>
-            <strong>{result.targetModelName}</strong>
-            <span className="result-provider">
-              {result.targetProvider} ·{" "}
-              {qualityTierLabel(result.targetQualityTier)}
-            </span>
-          </div>
-          <div className="result-cost">
-            <span>{formatMoney(result.currentMonthlySpend)} current</span>
-            <strong>{formatMoney(result.optimizedMonthlySpend)}/mo</strong>
-          </div>
-        </div>
-
-        {result.alternatives.length > 0 && (
-          <details className="alternatives">
-            <summary>Compare 3 alternatives</summary>
-            <div className="alternative-list">
-              {result.alternatives.map((alternative) => (
-                <div key={alternative.modelId} className="alternative-row">
-                  <div>
-                    <strong>{alternative.modelName}</strong>
-                    <span>
-                      {alternative.provider} · Tier {alternative.qualityTier}
-                    </span>
-                    <p>{alternative.tradeOff}</p>
-                  </div>
-                  <span>{formatMoney(alternative.monthlyCost)}/mo</span>
-                </div>
-              ))}
-            </div>
-          </details>
-        )}
-      </CardContent>
-    </Card>
-  );
-}
 
 export function OptimizerDashboard() {
   const [workloads, setWorkloads] = useState(INITIAL_WORKLOADS);
@@ -361,20 +123,6 @@ export function OptimizerDashboard() {
     result.currentMonthlySpend > 0
       ? (1 - result.optimizedMonthlySpend / result.currentMonthlySpend) * 100
       : 0;
-
-  function updateWorkload(id: string, patch: Partial<WorkloadLine>) {
-    setWorkloads((current) =>
-      current.map((line) => (line.id === id ? { ...line, ...patch } : line)),
-    );
-  }
-
-  function addWorkload() {
-    const id = `workload-${crypto.randomUUID()}`;
-    setWorkloads((current) => [
-      ...current,
-      { ...INITIAL_WORKLOADS[0]!, id, name: "New workload" },
-    ]);
-  }
 
   return (
     <main className="app-shell">
@@ -467,43 +215,11 @@ export function OptimizerDashboard() {
 
       <section className="main-grid">
         <div className="workloads-section" id="workloads">
-          <div className="section-heading">
-            <div>
-              <span className="section-kicker">YOUR TOKEN MIX</span>
-              <h2>Workloads</h2>
-              <p>Adjust any input to recalculate your estimate instantly.</p>
-            </div>
-            <Button type="button" variant="outline" onClick={addWorkload}>
-              <Plus size={16} />
-              Add workload
-            </Button>
-          </div>
-          <div className="workload-list">
-            {workloads.map((line, index) => (
-              <WorkloadCard
-                key={line.id}
-                line={line}
-                result={result.lines[index]!}
-                onChange={(patch) => updateWorkload(line.id, patch)}
-                onRemove={() =>
-                  setWorkloads((current) =>
-                    current.filter((entry) => entry.id !== line.id),
-                  )
-                }
-              />
-            ))}
-            {workloads.length === 0 && (
-              <Card className="empty-state">
-                <CardContent>
-                  <p>No workloads yet. Add one to start estimating.</p>
-                  <Button type="button" onClick={addWorkload}>
-                    <Plus size={16} />
-                    Add your first workload
-                  </Button>
-                </CardContent>
-              </Card>
-            )}
-          </div>
+          <WorkloadBuilder
+            workloads={workloads}
+            results={result.lines}
+            onWorkloadsChange={setWorkloads}
+          />
         </div>
 
         <aside className="plan-column">
