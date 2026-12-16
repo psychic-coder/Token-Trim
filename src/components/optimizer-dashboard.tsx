@@ -2,17 +2,12 @@
 
 import { useMemo, useState } from "react";
 import {
-  ArrowDownRight,
   ArrowRight,
-  Check,
   CircleHelp,
-  Cpu,
-  Radar,
   Sparkles,
   Zap,
 } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { ResultsDashboard } from "@/components/ResultsDashboard";
 import { WorkloadBuilder } from "@/components/WorkloadBuilder";
 import { optimizeWorkloads, type WorkloadLine } from "@/lib/cost-engine";
 
@@ -58,71 +53,9 @@ const INITIAL_WORKLOADS: WorkloadLine[] = [
   },
 ];
 
-const formatMoney = (value: number) =>
-  new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: "USD",
-    maximumFractionDigits: 2,
-  }).format(value);
-
-const formatCompactMoney = (value: number) =>
-  new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: "USD",
-    notation: "compact",
-    maximumFractionDigits: 1,
-  }).format(value);
-
-const meterlineContactUrl = process.env.NEXT_PUBLIC_METERLINE_CONTACT_URL;
-
 export function OptimizerDashboard() {
   const [workloads, setWorkloads] = useState(INITIAL_WORKLOADS);
   const result = useMemo(() => optimizeWorkloads(workloads), [workloads]);
-  const leverItems = [
-    {
-      label: "Right-size the model",
-      detail: "Keep each task above its quality floor",
-      amount: result.leverTotals.modelDowngrade,
-      icon: <Cpu size={16} />,
-      color: "mint",
-    },
-    {
-      label: "Cache repeated prompts",
-      detail: "Steady-state savings on reusable prefixes",
-      amount: result.leverTotals.promptCaching,
-      icon: <Zap size={16} />,
-      color: "blue",
-    },
-    {
-      label: "Batch async work",
-      detail: "Discounts only on eligible, non-cached usage",
-      amount: result.leverTotals.batchPricing,
-      icon: <ArrowDownRight size={16} />,
-      color: "violet",
-    },
-    {
-      label: "Route easy requests",
-      detail: "35% of eligible non-batched traffic to Tier 3",
-      amount: result.leverTotals.smartRouting,
-      icon: <Radar size={16} />,
-      color: "orange",
-    },
-    {
-      label: "Meterline committed capacity",
-      detail: "Flat 20% off the remaining monthly spend",
-      amount: result.leverTotals.meterlineCommittedCapacity,
-      icon: <Check size={16} />,
-      color: "green",
-    },
-  ];
-  const largestLever = Math.max(
-    1,
-    ...leverItems.map(({ amount }) => Math.max(0, amount)),
-  );
-  const savingsRate =
-    result.currentMonthlySpend > 0
-      ? (1 - result.optimizedMonthlySpend / result.currentMonthlySpend) * 100
-      : 0;
 
   return (
     <main className="app-shell">
@@ -181,37 +114,7 @@ export function OptimizerDashboard() {
         </div>
       </section>
 
-      <section className="summary-grid" aria-label="Estimated savings summary">
-        <Card className="summary-card summary-current">
-          <CardContent>
-            <span className="summary-label">Current monthly spend</span>
-            <strong>{formatMoney(result.currentMonthlySpend)}</strong>
-            <span className="summary-foot">
-              Across {workloads.length} workload
-              {workloads.length === 1 ? "" : "s"}
-            </span>
-          </CardContent>
-        </Card>
-        <Card className="summary-card summary-optimized">
-          <CardContent>
-            <span className="summary-label">Optimized monthly spend</span>
-            <strong>{formatMoney(result.optimizedMonthlySpend)}</strong>
-            <span className="summary-foot">
-              {savingsRate.toFixed(1)}% estimated reduction
-            </span>
-          </CardContent>
-        </Card>
-        <Card className="summary-card summary-savings">
-          <CardContent>
-            <div className="summary-sparkle">
-              <Sparkles size={16} />
-              ANNUAL SAVINGS
-            </div>
-            <strong>{formatCompactMoney(result.annualSavings)}</strong>
-            <span className="summary-foot">Projected at current usage</span>
-          </CardContent>
-        </Card>
-      </section>
+      <ResultsDashboard result={result} workloads={workloads} />
 
       <section className="main-grid">
         <div className="workloads-section" id="workloads">
@@ -221,95 +124,6 @@ export function OptimizerDashboard() {
             onWorkloadsChange={setWorkloads}
           />
         </div>
-
-        <aside className="plan-column">
-          <Card className="plan-card">
-            <CardHeader className="plan-header">
-              <span className="section-kicker">SAVINGS STACK</span>
-              <CardTitle>Where the savings come from</CardTitle>
-              <p>Applied in order, without counting the same token twice.</p>
-            </CardHeader>
-            <CardContent className="lever-list">
-              {leverItems.map((item, index) => (
-                <div className="lever-row" key={item.label}>
-                  <span className={`lever-icon ${item.color}`}>
-                    {item.icon}
-                  </span>
-                  <div className="lever-main">
-                    <div className="lever-title">
-                      <strong>{item.label}</strong>
-                      <span>{formatMoney(item.amount)}</span>
-                    </div>
-                    <p>{item.detail}</p>
-                    <div className="lever-track">
-                      <span
-                        className={item.color}
-                        style={{
-                          width: `${Math.max(0, (item.amount / largestLever) * 100)}%`,
-                        }}
-                      />
-                    </div>
-                  </div>
-                  {index < leverItems.length - 1 && (
-                    <span className="lever-step">
-                      {String(index + 1).padStart(2, "0")}
-                    </span>
-                  )}
-                </div>
-              ))}
-            </CardContent>
-            <div className="plan-total">
-              <span>Estimated monthly reduction</span>
-              <strong>
-                {formatMoney(
-                  result.currentMonthlySpend - result.optimizedMonthlySpend,
-                )}
-              </strong>
-            </div>
-          </Card>
-
-          <Card className="meterline-card" id="how-it-works">
-            <div className="meterline-glow" />
-            <CardHeader>
-              <Badge className="meterline-badge">
-                <Zap size={12} fill="currentColor" />
-                METERLINE ADVANTAGE
-              </Badge>
-              <CardTitle>One gateway. Better economics.</CardTitle>
-              <p>
-                Meterline routes each request to the right model and adds a flat
-                20% discount on committed-use LLM capacity.
-              </p>
-            </CardHeader>
-            <CardContent>
-              <div className="meterline-points">
-                <span>
-                  <Check size={15} /> Smart model routing
-                </span>
-                <span>
-                  <Check size={15} /> 20% committed-use discount
-                </span>
-                <span>
-                  <Check size={15} /> One API across providers
-                </span>
-              </div>
-              <a
-                className="meterline-cta"
-                href={meterlineContactUrl || "#workloads"}
-              >
-                {meterlineContactUrl
-                  ? "Get a routing review"
-                  : "Revisit my estimate"}
-                <ArrowRight size={15} />
-              </a>
-            </CardContent>
-          </Card>
-          <p className="disclaimer">
-            Planning estimate only. Confirm live rates, model availability, and
-            quality on your own evaluation set before changing production
-            traffic.
-          </p>
-        </aside>
       </section>
 
       <footer className="footer">

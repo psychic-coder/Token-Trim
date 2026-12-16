@@ -26,8 +26,9 @@ intake. For shared rate and spend limits across serverless instances, also set
 `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`; without them the API
 uses an in-memory guard scoped to the current server instance. Set
 `NEXT_PUBLIC_METERLINE_CONTACT_URL` to Meterline's lead form or contact page to
-connect the routing-review call to action. Without it, the call to action
-returns visitors to their estimate.
+connect the strategy-call action. Set `NEXT_PUBLIC_METERLINE_CONTACT_EMAIL` to
+enable the low-savings price-alert mailto flow. No email is submitted
+automatically; the visitor must send the prefilled email themselves.
 
 ## Verify changes
 
