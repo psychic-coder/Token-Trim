@@ -1,0 +1,25 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Report {
+  id                    String   @id @default(cuid())
+  createdAt             DateTime @default(now())
+  email                 String?
+  companyName           String?
+  role                  String?
+  spendBand             String?
+  isPriceAlertOnly      Boolean  @default(false)
+  workloadJson          Json
+  resultsJson           Json
+  currentMonthlySpend   Float
+  optimizedMonthlySpend Float
+  annualSavings         Float
+
+  @@index([createdAt])
+}
