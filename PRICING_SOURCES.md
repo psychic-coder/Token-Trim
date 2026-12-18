@@ -49,4 +49,4 @@ prefixes at the read rate and does not add a one-time cache-write charge.
 Prices and cache assumptions correspond to the entries in
 [`src/lib/models.ts`](./src/lib/models.ts). The named model IDs and every rate
 above require a final check against the linked official pricing page before a
-production launch.
+production launch .

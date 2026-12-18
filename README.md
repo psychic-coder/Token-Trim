@@ -25,6 +25,15 @@ Copy `.env.example` to `.env.local`. Set `OPENAI_API_KEY` to enable plain-Englis
 intake. For shared rate and spend limits across serverless instances, also set
 `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`; without them the API
 uses an in-memory guard scoped to the current server instance. Set
+`DATABASE_URL` to a PostgreSQL connection string for report storage. Reports
+are saved with a generated public slug; personal lead details are never
+selected or rendered on the public report page. Set `RESEND_API_KEY` and a
+verified `RESEND_FROM_EMAIL` to deliver report links and savings summaries.
+Without a Resend API key in development, delivery is skipped and a redacted
+recipient plus non-sensitive report summary is logged. Set
+`NEXT_PUBLIC_APP_URL` to the canonical deployment URL for absolute links in
+email and social previews. Run `npm run db:deploy` after deploying schema
+migrations; `npm run db:migrate` creates migrations during development. Set
 `NEXT_PUBLIC_METERLINE_CONTACT_URL` to Meterline's lead form or contact page to
 connect the strategy-call action. Set `NEXT_PUBLIC_METERLINE_CONTACT_EMAIL` to
 enable the low-savings price-alert mailto flow. No email is submitted
