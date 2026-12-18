@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import type { FormEvent } from "react";
-import { ArrowDown, ArrowRight, Download, Mail, Share2, Zap } from "lucide-react";
+import { ArrowDown, ArrowRight, Mail, Share2, Zap } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -74,12 +74,14 @@ interface ResultsDashboardProps {
   workloads: readonly WorkloadLine[];
 }
 
-export function ResultsDashboard({
-  result,
-  workloads,
-}: ResultsDashboardProps) {
+export function ResultsDashboard({ result, workloads }: ResultsDashboardProps) {
   const [actionMessage, setActionMessage] = useState<string | null>(null);
   const [email, setEmail] = useState("");
+  const [companyName, setCompanyName] = useState("");
+  const [role, setRole] = useState("");
+  const [spendBand, setSpendBand] = useState("");
+  const [reportUrl, setReportUrl] = useState<string | null>(null);
+  const [isSavingReport, setIsSavingReport] = useState(false);
   const monthlySavings =
     result.currentMonthlySpend - result.optimizedMonthlySpend;
   const reductionPct =
@@ -87,71 +89,94 @@ export function ResultsDashboard({
       ? (monthlySavings / result.currentMonthlySpend) * 100
       : 0;
   const leadCase =
-    monthlySavings > 1_000
-      ? "high"
-      : monthlySavings < 50
-        ? "lean"
-        : "standard";
+    monthlySavings > 1_000 ? "high" : monthlySavings < 50 ? "lean" : "standard";
 
-  function downloadReport() {
-    const report = {
-      product: "TokenTrim",
-      generatedAt: new Date().toISOString(),
-      workloads,
-      totals: {
-        currentMonthlySpend: result.currentMonthlySpend,
-        optimizedMonthlySpend: result.optimizedMonthlySpend,
-        monthlySavings,
-        annualSavings: result.annualSavings,
-      },
-      leverTotals: result.leverTotals,
-      lineBreakdown: result.lines,
-    };
-    const blob = new Blob([JSON.stringify(report, null, 2)], {
-      type: "application/json",
-    });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = `tokentrim-report-${new Date().toISOString().slice(0, 10)}.json`;
-    document.body.append(anchor);
-    anchor.click();
-    anchor.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1_000);
+  async function saveReport(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setIsSavingReport(true);
+    setActionMessage(null);
+    try {
+      const response = await fetch("/api/reports", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email,
+          companyName: companyName || undefined,
+          role: role || undefined,
+          spendBand: spendBand || undefined,
+          workload: workloads,
+          results: result,
+        }),
+      });
+      const responseBody: unknown = await response.json();
+      if (!response.ok) {
+        const message =
+          typeof responseBody === "object" &&
+          responseBody !== null &&
+          "message" in responseBody &&
+          typeof responseBody.message === "string"
+            ? responseBody.message
+            : "Could not save your report. Please try again.";
+        throw new Error(message);
+      }
+      if (
+        typeof responseBody !== "object" ||
+        responseBody === null ||
+        !("url" in responseBody) ||
+        typeof responseBody.url !== "string"
+      ) {
+        const message =
+          typeof responseBody === "object" &&
+          responseBody !== null &&
+          "message" in responseBody &&
+          typeof responseBody.message === "string"
+            ? responseBody.message
+            : "Could not save your report. Please try again.";
+        throw new Error(message);
+      }
+
+      setReportUrl(responseBody.url);
+      setActionMessage(
+        "message" in responseBody && typeof responseBody.message === "string"
+          ? responseBody.message
+          : "Your shareable report is ready.",
+      );
+    } catch (error) {
+      setActionMessage(
+        error instanceof Error
+          ? error.message
+          : "Could not save your report. Check your connection and try again.",
+      );
+    } finally {
+      setIsSavingReport(false);
+    }
   }
 
   async function shareReport() {
-    downloadReport();
-    const shareText = `TokenTrim estimate: ${formatMoney(monthlySavings)} estimated monthly savings (${formatMoney(result.annualSavings)} annualized).`;
+    if (!reportUrl) {
+      return;
+    }
     if (navigator.share) {
       try {
         await navigator.share({
-          title: "My TokenTrim LLM savings estimate",
-          text: shareText,
-          url: window.location.href,
+          title: "My TokenTrim LLM savings report",
+          text: `Estimated savings: ${formatMoney(monthlySavings)} per month.`,
+          url: reportUrl,
         });
-        setActionMessage("Report downloaded and shared.");
+        setActionMessage("Report shared.");
+        return;
       } catch (error) {
         if (error instanceof DOMException && error.name === "AbortError") {
-          setActionMessage("Report downloaded. Sharing was cancelled.");
-        } else {
-          setActionMessage(
-            "Report downloaded, but sharing failed. You can share the file manually.",
-          );
+          setActionMessage("Sharing was cancelled. Your report link is ready.");
+          return;
         }
       }
-      return;
     }
-
     try {
-      await navigator.clipboard.writeText(
-        `${shareText}\n${window.location.href}`,
-      );
-      setActionMessage("Report downloaded and a share summary was copied.");
+      await navigator.clipboard.writeText(reportUrl);
+      setActionMessage("Report link copied to clipboard.");
     } catch {
-      setActionMessage(
-        "Report downloaded. This browser cannot copy a share summary; share the file manually.",
-      );
+      setActionMessage("Copy the report link using the link shown below.");
     }
   }
 
@@ -170,7 +195,10 @@ export function ResultsDashboard({
     );
     const body = encodeURIComponent(
       `Please notify ${email} when model prices change for this stack.\n\nStack:\n${workloads
-        .map((workload) => `- ${workload.name}: ${workload.provider} / ${workload.modelId}`)
+        .map(
+          (workload) =>
+            `- ${workload.name}: ${workload.provider} / ${workload.modelId}`,
+        )
         .join("\n")}`,
     );
     window.location.href = `mailto:${contactEmail}?subject=${subject}&body=${body}`;
@@ -208,9 +236,7 @@ export function ResultsDashboard({
               <strong>{formatMoney(result.optimizedMonthlySpend)}</strong>
               <Badge
                 className={
-                  monthlySavings >= 0
-                    ? "reduction-badge"
-                    : "increase-badge"
+                  monthlySavings >= 0 ? "reduction-badge" : "increase-badge"
                 }
               >
                 {monthlySavings >= 0 ? "↓" : "↑"}{" "}
@@ -218,15 +244,15 @@ export function ResultsDashboard({
               </Badge>
             </div>
             <span className="results-metric-foot">
-              {monthlySavings >= 0 ? "estimated reduction" : "estimated increase"}
+              {monthlySavings >= 0
+                ? "estimated reduction"
+                : "estimated increase"}
             </span>
           </CardContent>
         </Card>
         <Card className="results-metric-card results-metric-annual">
           <CardContent>
-            <span className="results-metric-label">
-              Total Annual Savings
-            </span>
+            <span className="results-metric-label">Total Annual Savings</span>
             <strong>{formatMoney(result.annualSavings)}</strong>
             <span className="results-metric-foot">
               Annualized from current usage
@@ -287,7 +313,15 @@ export function ResultsDashboard({
           email={email}
           onEmailChange={setEmail}
           onAlertSubmit={requestPriceAlert}
-          onDownload={downloadReport}
+          companyName={companyName}
+          onCompanyNameChange={setCompanyName}
+          role={role}
+          onRoleChange={setRole}
+          spendBand={spendBand}
+          onSpendBandChange={setSpendBand}
+          reportUrl={reportUrl}
+          isSavingReport={isSavingReport}
+          onSaveReport={saveReport}
           onShare={shareReport}
         />
       </div>
@@ -322,8 +356,8 @@ export function ResultsDashboard({
           {result.lines.length === 0 && (
             <Card className="no-results-card">
               <CardContent>
-                Add a workload below to see model recommendations and
-                per-line savings.
+                Add a workload below to see model recommendations and per-line
+                savings.
               </CardContent>
             </Card>
           )}
@@ -399,8 +433,7 @@ function WorkloadResultCard({
   workload: WorkloadLine;
 }) {
   const currentModel = getModelById(line.currentModelId);
-  const monthlySavings =
-    line.currentMonthlySpend - line.optimizedMonthlySpend;
+  const monthlySavings = line.currentMonthlySpend - line.optimizedMonthlySpend;
   const modelOptions = [
     {
       modelName: line.targetModelName,
@@ -512,7 +545,15 @@ function LeadGenCard({
   email,
   onEmailChange,
   onAlertSubmit,
-  onDownload,
+  companyName,
+  onCompanyNameChange,
+  role,
+  onRoleChange,
+  spendBand,
+  onSpendBandChange,
+  reportUrl,
+  isSavingReport,
+  onSaveReport,
   onShare,
 }: {
   leadCase: "high" | "lean" | "standard";
@@ -521,14 +562,43 @@ function LeadGenCard({
   email: string;
   onEmailChange: (email: string) => void;
   onAlertSubmit: (event: FormEvent<HTMLFormElement>) => void;
-  onDownload: () => void;
+  companyName: string;
+  onCompanyNameChange: (companyName: string) => void;
+  role: string;
+  onRoleChange: (role: string) => void;
+  spendBand: string;
+  onSpendBandChange: (spendBand: string) => void;
+  reportUrl: string | null;
+  isSavingReport: boolean;
+  onSaveReport: (event: FormEvent<HTMLFormElement>) => void;
   onShare: () => void;
 }) {
   const contactUrl = process.env.NEXT_PUBLIC_METERLINE_CONTACT_URL;
+  const reportForm = (
+    <ReportCaptureForm
+      email={email}
+      onEmailChange={onEmailChange}
+      companyName={companyName}
+      onCompanyNameChange={onCompanyNameChange}
+      role={role}
+      onRoleChange={onRoleChange}
+      spendBand={spendBand}
+      onSpendBandChange={onSpendBandChange}
+      reportUrl={reportUrl}
+      isSaving={isSavingReport}
+      submitLabel={
+        leadCase === "high"
+          ? "Save Report & Book Strategy Call"
+          : "Save & Share Report"
+      }
+      onSubmit={onSaveReport}
+      onShare={onShare}
+    />
+  );
 
   if (leadCase === "high") {
     return (
-      <Card className="lead-card lead-card-high" id="how-it-works">
+      <Card className="lead-card lead-card-high">
         <CardHeader>
           <Badge className="lead-overline">
             <Zap size={12} fill="currentColor" />
@@ -543,31 +613,21 @@ function LeadGenCard({
           </p>
         </CardHeader>
         <CardContent>
-          {contactUrl ? (
+          {reportForm}
+          {reportUrl && contactUrl && (
             <a
-              className="lead-primary-action"
+              className="lead-primary-action booking-action"
               href={contactUrl}
               target="_blank"
               rel="noopener noreferrer"
-              onClick={onDownload}
             >
-              <Download size={15} />
-              Save Report &amp; Book Strategy Call
+              <ArrowRight size={15} />
+              Book a Meterline Strategy Call
             </a>
-          ) : (
-            <Button
-              type="button"
-              className="lead-primary-action"
-              onClick={onDownload}
-            >
-              <Download size={15} />
-              Save Report &amp; Book Strategy Call
-            </Button>
           )}
-          {!contactUrl && (
+          {reportUrl && !contactUrl && (
             <p className="lead-configuration-note">
-              The report will download. Set NEXT_PUBLIC_METERLINE_CONTACT_URL
-              to connect the booking link.
+              Set NEXT_PUBLIC_METERLINE_CONTACT_URL to connect the booking link.
             </p>
           )}
           <p className="lead-supporting-note">
@@ -622,6 +682,10 @@ function LeadGenCard({
               ? "Your email app will open with a request; send it to finish signup."
               : "Email alerts need NEXT_PUBLIC_METERLINE_CONTACT_EMAIL configured before signup can be completed."}
           </p>
+          <div className="lead-report-save">
+            <span className="section-kicker">SAVE A SHAREABLE REPORT</span>
+            {reportForm}
+          </div>
         </CardContent>
       </Card>
     );
@@ -632,22 +696,125 @@ function LeadGenCard({
       <CardHeader>
         <span className="section-kicker">YOUR ESTIMATE IS READY</span>
         <CardTitle>Keep this analysis handy.</CardTitle>
-        <p>
-          Save a report or share your {formatMoney(monthlySavings)}/mo estimate
-          with your team.
-        </p>
+        <p>Save a private link to your estimate and share it with your team.</p>
       </CardHeader>
       <CardContent>
-        <Button
-          type="button"
-          className="lead-primary-action"
-          onClick={onShare}
-          aria-label="Save and share TokenTrim report"
-        >
-          <Share2 size={15} />
-          Save &amp; Share Report
-        </Button>
+        <p className="lead-supporting-note">
+          This workload currently estimates {formatMoney(monthlySavings)} in
+          monthly savings.
+        </p>
+        {reportForm}
       </CardContent>
     </Card>
+  );
+}
+
+function ReportCaptureForm({
+  email,
+  onEmailChange,
+  companyName,
+  onCompanyNameChange,
+  role,
+  onRoleChange,
+  spendBand,
+  onSpendBandChange,
+  reportUrl,
+  isSaving,
+  submitLabel,
+  onSubmit,
+  onShare,
+}: {
+  email: string;
+  onEmailChange: (email: string) => void;
+  companyName: string;
+  onCompanyNameChange: (companyName: string) => void;
+  role: string;
+  onRoleChange: (role: string) => void;
+  spendBand: string;
+  onSpendBandChange: (spendBand: string) => void;
+  reportUrl: string | null;
+  isSaving: boolean;
+  submitLabel: string;
+  onSubmit: (event: FormEvent<HTMLFormElement>) => void;
+  onShare: () => void;
+}) {
+  if (reportUrl) {
+    return (
+      <div className="report-link-ready" role="status" aria-live="polite">
+        <a href={reportUrl} target="_blank" rel="noopener noreferrer">
+          Open shareable report
+        </a>
+        <Button
+          type="button"
+          variant="outline"
+          className="report-share-button"
+          onClick={onShare}
+          aria-label="Share the saved TokenTrim report link"
+        >
+          <Share2 size={14} />
+          Share link
+        </Button>
+      </div>
+    );
+  }
+
+  return (
+    <form className="report-capture-form" onSubmit={onSubmit}>
+      <label htmlFor="report-email">Email address</label>
+      <Input
+        id="report-email"
+        type="email"
+        autoComplete="email"
+        required
+        maxLength={254}
+        value={email}
+        onChange={(event) => onEmailChange(event.currentTarget.value)}
+        placeholder="you@company.com"
+      />
+      <details className="report-optional-details">
+        <summary>Optional company details</summary>
+        <div className="report-optional-fields">
+          <label htmlFor="report-company">Company</label>
+          <Input
+            id="report-company"
+            autoComplete="organization"
+            maxLength={160}
+            value={companyName}
+            onChange={(event) => onCompanyNameChange(event.currentTarget.value)}
+            placeholder="Company name"
+          />
+          <label htmlFor="report-role">Role</label>
+          <Input
+            id="report-role"
+            maxLength={120}
+            value={role}
+            onChange={(event) => onRoleChange(event.currentTarget.value)}
+            placeholder="Your role"
+          />
+          <label htmlFor="report-spend-band">Approximate monthly spend</label>
+          <select
+            id="report-spend-band"
+            value={spendBand}
+            onChange={(event) => onSpendBandChange(event.currentTarget.value)}
+          >
+            <option value="">Prefer not to say</option>
+            <option value="under-1k">Under $1,000</option>
+            <option value="1k-10k">$1,000–$10,000</option>
+            <option value="10k-50k">$10,000–$50,000</option>
+            <option value="over-50k">Over $50,000</option>
+          </select>
+        </div>
+      </details>
+      <Button
+        type="submit"
+        className="lead-primary-action report-submit-button"
+        disabled={isSaving}
+      >
+        {isSaving ? "Saving report…" : submitLabel}
+      </Button>
+      <span className="report-privacy-note">
+        Your contact details are not included in the public report.
+      </span>
+    </form>
   );
 }
