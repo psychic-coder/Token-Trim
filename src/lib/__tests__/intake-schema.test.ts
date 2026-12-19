@@ -5,7 +5,10 @@ import {
   parseWorkloadCompletion,
 } from "@/lib/intake-schema";
 import {
+  calculateUsageCostNanoUsd,
   DAILY_SPEND_CAP_NANO_USD,
+  GEMINI_INPUT_NANO_USD_PER_TOKEN,
+  GEMINI_OUTPUT_NANO_USD_PER_TOKEN,
   InMemoryIntakeGuardStore,
   MAX_REQUESTS_PER_IP_PER_HOUR,
 } from "@/lib/intake-guard";
@@ -30,6 +33,13 @@ const validCompletion = {
 };
 
 describe("workload intake schema and guards", () => {
+  it("tracks Gemini 2.5 Flash usage at the configured reference rates", () => {
+    expect(calculateUsageCostNanoUsd(1_000_000, 1_000_000)).toBe(
+      1_000_000 *
+        (GEMINI_INPUT_NANO_USD_PER_TOKEN + GEMINI_OUTPUT_NANO_USD_PER_TOKEN),
+    );
+  });
+
   it("parses a valid structured workload response", () => {
     expect(parseWorkloadCompletion(JSON.stringify(validCompletion))).toEqual(
       validCompletion,

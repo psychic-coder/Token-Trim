@@ -54,7 +54,7 @@ const workloadJsonSchema = {
   },
 } as const;
 
-export const OPENAI_WORKLOAD_RESPONSE_SCHEMA = {
+export const WORKLOAD_RESPONSE_JSON_SCHEMA = {
   type: "object",
   additionalProperties: false,
   required: ["workloads"],

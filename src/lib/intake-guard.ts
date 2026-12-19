@@ -4,8 +4,8 @@ import { isIP } from "node:net";
 export const MAX_REQUESTS_PER_IP_PER_HOUR = 10;
 export const RATE_LIMIT_WINDOW_MS = 60 * 60 * 1_000;
 export const DAILY_SPEND_CAP_NANO_USD = 5_000_000_000;
-export const OPENAI_INPUT_NANO_USD_PER_TOKEN = 150;
-export const OPENAI_OUTPUT_NANO_USD_PER_TOKEN = 600;
+export const GEMINI_INPUT_NANO_USD_PER_TOKEN = 300;
+export const GEMINI_OUTPUT_NANO_USD_PER_TOKEN = 2_500;
 export const MAX_COMPLETION_TOKENS = 1_200;
 const INPUT_TOKEN_SAFETY_MARGIN = 1_024;
 const DAILY_KEY_TTL_SECONDS = 2 * 24 * 60 * 60;
@@ -39,17 +39,17 @@ export function calculateUsageCostNanoUsd(
   assertNanoUsd(inputTokens, "Input token count");
   assertNanoUsd(outputTokens, "Output token count");
   const cost =
-    inputTokens * OPENAI_INPUT_NANO_USD_PER_TOKEN +
-    outputTokens * OPENAI_OUTPUT_NANO_USD_PER_TOKEN;
+    inputTokens * GEMINI_INPUT_NANO_USD_PER_TOKEN +
+    outputTokens * GEMINI_OUTPUT_NANO_USD_PER_TOKEN;
   assertNanoUsd(cost, "Usage cost");
   return cost;
 }
 
 export function estimateRequestReservationNanoUsd(
-  serializedOpenAIRequest: string,
+  serializedRequest: string,
 ): number {
   const estimatedInputTokens =
-    new TextEncoder().encode(serializedOpenAIRequest).length +
+    new TextEncoder().encode(serializedRequest).length +
     INPUT_TOKEN_SAFETY_MARGIN;
   return calculateUsageCostNanoUsd(estimatedInputTokens, MAX_COMPLETION_TOKENS);
 }

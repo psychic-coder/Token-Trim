@@ -1,5 +1,5 @@
+import { GoogleGenAI } from "@google/genai";
 import { NextResponse, type NextRequest } from "next/server";
-import { z } from "zod";
 import {
   DESCRIPTION_REQUEST_SCHEMA,
   MAX_DESCRIPTION_LENGTH,
@@ -14,7 +14,7 @@ import {
   MAX_COMPLETION_TOKENS,
 } from "@/lib/intake-guard";
 import {
-  OPENAI_WORKLOAD_RESPONSE_SCHEMA,
+  WORKLOAD_RESPONSE_JSON_SCHEMA,
   WORKLOAD_INTAKE_SYSTEM_PROMPT,
 } from "@/lib/workload-intake-prompt";
 
@@ -79,22 +79,6 @@ async function readJsonBody(request: NextRequest): Promise<JsonBodyResult> {
   }
 }
 
-const openAIResponseSchema = z.object({
-  choices: z
-    .array(
-      z.object({
-        message: z.object({
-          content: z.string().nullable(),
-        }),
-      }),
-    )
-    .min(1),
-  usage: z.object({
-    prompt_tokens: z.number().int().nonnegative(),
-    completion_tokens: z.number().int().nonnegative(),
-  }),
-});
-
 function badRequest(message: string, error: string) {
   return NextResponse.json({ error, message }, { status: 400 });
 }
@@ -140,7 +124,7 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const apiKey = process.env.OPENAI_API_KEY;
+  const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
     return NextResponse.json(
       { error: "AI_PARSER_UNAVAILABLE" },
@@ -177,30 +161,17 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const openAIRequest = {
-    model: "gpt-4o-mini",
+  const userPrompt = `Parse this workload description:\n<workload_description>\n${parsedBody.data.description}\n</workload_description>`;
+  const generationConfig = {
     temperature: 0,
-    max_completion_tokens: MAX_COMPLETION_TOKENS,
-    response_format: {
-      type: "json_schema",
-      json_schema: {
-        name: "workload_extraction",
-        strict: true,
-        schema: OPENAI_WORKLOAD_RESPONSE_SCHEMA,
-      },
-      store: false,
-    },
-    messages: [
-      { role: "system", content: WORKLOAD_INTAKE_SYSTEM_PROMPT },
-      {
-        role: "user",
-        content: `Parse this workload description:\n<workload_description>\n${parsedBody.data.description}\n</workload_description>`,
-      },
-    ],
+    maxOutputTokens: MAX_COMPLETION_TOKENS,
+    responseMimeType: "application/json",
+    responseJsonSchema: WORKLOAD_RESPONSE_JSON_SCHEMA,
+    systemInstruction: WORKLOAD_INTAKE_SYSTEM_PROMPT,
   };
   const dayKey = getUtcDayKey();
   const reservationNanoUsd = estimateRequestReservationNanoUsd(
-    JSON.stringify(openAIRequest),
+    JSON.stringify({ model: "gemini-2.5-flash", generationConfig, userPrompt }),
   );
   let reserved: boolean;
   try {
@@ -212,37 +183,29 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "DAILY_CAP_REACHED" }, { status: 503 });
   }
 
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 10_000);
-  let openAIResponse: Response;
-  let openAIResponseText: string;
+  const ai = new GoogleGenAI({
+    apiKey,
+    httpOptions: {
+      timeout: 10_000,
+      retryOptions: { attempts: 1 },
+    },
+  });
+  let response;
   try {
-    openAIResponse = await fetch("https://api.openai.com/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(openAIRequest),
-      signal: controller.signal,
+    response = await ai.models.generateContent({
+      model: "gemini-2.5-flash",
+      contents: userPrompt,
+      config: generationConfig,
     });
-    openAIResponseText = await openAIResponse.text();
   } catch {
-    return NextResponse.json(
-      { error: "AI_PARSER_UNAVAILABLE" },
-      { status: 422 },
-    );
-  } finally {
-    clearTimeout(timeout);
-  }
-
-  if (!openAIResponse.ok) {
-    if (openAIResponse.status < 500) {
-      try {
-        await guardStore.releaseDailySpend(dayKey, reservationNanoUsd);
-      } catch {
-        return unavailable("Could not update the daily AI spend ledger.");
-      }
+    try {
+      await guardStore.settleDailySpend(
+        dayKey,
+        reservationNanoUsd,
+        reservationNanoUsd,
+      );
+    } catch {
+      return unavailable("Could not settle the daily AI spend reservation.");
     }
     return NextResponse.json(
       { error: "AI_PARSER_UNAVAILABLE" },
@@ -250,18 +213,26 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  let rawCompletion: unknown;
-  try {
-    rawCompletion = JSON.parse(openAIResponseText);
-  } catch {
-    return NextResponse.json(
-      { error: "AI_PARSER_UNAVAILABLE" },
-      { status: 422 },
-    );
-  }
-
-  const parsedCompletion = openAIResponseSchema.safeParse(rawCompletion);
-  if (!parsedCompletion.success) {
+  const usage = response.usageMetadata;
+  if (
+    typeof usage?.promptTokenCount !== "number" ||
+    !Number.isSafeInteger(usage.promptTokenCount) ||
+    usage.promptTokenCount < 0 ||
+    typeof usage.candidatesTokenCount !== "number" ||
+    !Number.isSafeInteger(usage.candidatesTokenCount) ||
+    usage.candidatesTokenCount < 0 ||
+    !Number.isSafeInteger(usage.thoughtsTokenCount ?? 0) ||
+    (usage?.thoughtsTokenCount ?? 0) < 0
+  ) {
+    try {
+      await guardStore.settleDailySpend(
+        dayKey,
+        reservationNanoUsd,
+        reservationNanoUsd,
+      );
+    } catch {
+      return unavailable("Could not settle the daily AI spend reservation.");
+    }
     return NextResponse.json(
       { error: "AI_PARSER_UNAVAILABLE" },
       { status: 422 },
@@ -269,8 +240,8 @@ export async function POST(request: NextRequest) {
   }
 
   const actualSpendNanoUsd = calculateUsageCostNanoUsd(
-    parsedCompletion.data.usage.prompt_tokens,
-    parsedCompletion.data.usage.completion_tokens,
+    usage.promptTokenCount,
+    usage.candidatesTokenCount + (usage.thoughtsTokenCount ?? 0),
   );
   try {
     await guardStore.settleDailySpend(
@@ -282,7 +253,7 @@ export async function POST(request: NextRequest) {
     return unavailable("Could not settle the daily AI spend reservation.");
   }
 
-  const content = parsedCompletion.data.choices[0]?.message.content;
+  const content = response.text;
   if (!content) {
     return NextResponse.json(
       { error: "AI_PARSER_UNAVAILABLE" },

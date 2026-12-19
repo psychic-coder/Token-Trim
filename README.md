@@ -21,23 +21,40 @@ Open [http://localhost:3000](http://localhost:3000). Edit the sample workloads
 to recalculate the estimate, add or remove workloads, and compare model
 alternatives.
 
-Copy `.env.example` to `.env.local`. Set `OPENAI_API_KEY` to enable plain-English
-intake. For shared rate and spend limits across serverless instances, also set
-`UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`; without them the API
-uses an in-memory guard scoped to the current server instance. Set
-`DATABASE_URL` to a PostgreSQL connection string for report storage. Reports
-are saved with a generated public slug; personal lead details are never
-selected or rendered on the public report page. Set `RESEND_API_KEY` and a
-verified `RESEND_FROM_EMAIL` to deliver report links and savings summaries.
-Without a Resend API key in development, delivery is skipped and a redacted
+Copy `.env.example` to `.env.local`. Set `GEMINI_API_KEY` to enable
+plain-English intake through Gemini 2.5 Flash. The parser enforces a 1,500
+character input limit, validates structured output, and applies a daily usage
+cap. Google AI Studio's free quota and model availability are subject to
+Google's current terms and limits.
+
+Set `MONGODB_URI` to a MongoDB Atlas connection string on the free M0 cluster.
+For compatibility with an existing deployment, the connection helper also
+accepts `DATABASE_URL` as a fallback. Reports are saved with a short public
+slug; public report queries do not select email, company, role, or spend-band
+fields.
+
+`UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` are optional. When
+both are configured, rate and daily usage limits are shared through Upstash
+Redis. When both are empty, rate and daily limits fall back to process-local
+memory and are not shared across instances.
+
+Set `RESEND_API_KEY` to send report links and savings summaries with Resend.
+`RESEND_FROM_EMAIL` is optional and defaults to `onboarding@resend.dev` for
+testing. Without a Resend key, report saving still succeeds and a redacted
 recipient plus non-sensitive report summary is logged. Set
 `NEXT_PUBLIC_APP_URL` to the canonical deployment URL for absolute links in
-email and social previews. Run `npm run db:deploy` after deploying schema
-migrations; `npm run db:migrate` creates migrations during development. Set
-`NEXT_PUBLIC_METERLINE_CONTACT_URL` to Meterline's lead form or contact page to
-connect the strategy-call action. Set `NEXT_PUBLIC_METERLINE_CONTACT_EMAIL` to
-enable the low-savings price-alert mailto flow. No email is submitted
-automatically; the visitor must send the prefilled email themselves.
+email and social previews. `NEXT_PUBLIC_METERLINE_CONTACT_URL` and
+`NEXT_PUBLIC_METERLINE_CONTACT_EMAIL` are optional Meterline lead-flow
+settings.
+
+These services have free tiers, but quotas, eligibility, and terms can change.
+See [ARCHITECTURE.md](./ARCHITECTURE.md) for the free-tier setup and service
+boundaries.
+
+`NEXT_PUBLIC_METERLINE_CONTACT_URL` connects the strategy-call action, and
+`NEXT_PUBLIC_METERLINE_CONTACT_EMAIL` enables the low-savings price-alert
+mailto flow. No email is submitted automatically; the visitor must send the
+prefilled email themselves.
 
 ## Verify changes
 

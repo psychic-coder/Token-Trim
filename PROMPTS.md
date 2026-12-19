@@ -1,7 +1,8 @@
 # Plain-English workload intake
 
-The intake endpoint sends the following system prompt to `gpt-4o-mini`. The
-user description is sent separately as untrusted data.
+The intake endpoint sends the following system prompt to Google's
+`gemini-2.5-flash` model. The user description is sent separately as untrusted
+data.
 
 ## System prompt
 
@@ -17,10 +18,13 @@ For every field you estimated rather than directly stated, add its exact field n
 
 ## Structured output settings
 
-- Model: `gpt-4o-mini`
+- Provider: Google Gemini API (Google AI Studio)
+- Model: `gemini-2.5-flash`
 - Temperature: `0`
-- Maximum completion tokens: `1,200`
-- Response format: Chat Completions `json_schema`, `strict: true`
+- Maximum output tokens: `1,200`
+- Request timeout: `10 seconds` (one SDK attempt; no automatic retries)
+- Response format: Gemini `application/json` with the workload JSON Schema,
+  followed by server-side Zod validation
 
 The strict JSON Schema sent by the server:
 
@@ -142,16 +146,17 @@ not expressible in the provider's JSON Schema subset.
 - A rolling limit of 10 requests per IP per hour returns HTTP 429 with a
   `Retry-After` header and a human-readable retry message.
 - Each request reserves its worst-case token budget before sending it to
-  OpenAI. Returned prompt/completion usage settles that reservation against a
-  UTC-day $5.00 cap. A reached cap returns HTTP 503 with
+  Gemini. Returned prompt, candidate, and thinking usage settles that
+  reservation against a UTC-day $5.00 shadow-cost cap. A reached cap returns HTTP 503 with
   `{"error":"DAILY_CAP_REACHED"}`.
 - An in-memory guard is used when Upstash is not configured. For limits shared
   across serverless instances, set `UPSTASH_REDIS_REST_URL` and
   `UPSTASH_REDIS_REST_TOKEN`; both the rate counter and spend ledger then use
   atomic Redis scripts.
-- OpenAI uses a 10-second `AbortController` timeout. API errors, timeouts,
-  invalid JSON, and Zod failures return HTTP 422. The builder keeps the manual
-  workload form available and displays a fallback notice.
-- OpenAI usage accounting uses $0.15/1M input tokens and $0.60/1M output
-  tokens for `gpt-4o-mini`; verify those rates before deployment if provider
-  pricing changes.
+- The Gemini SDK request timeout is 10 seconds, with retries disabled. API
+  errors, timeouts, invalid JSON, and Zod failures return HTTP 422. The builder
+  keeps the manual workload form available and displays a fallback notice.
+- Usage accounting uses reference rates of $0.30/1M input tokens and $2.50/1M
+  output tokens for `gemini-2.5-flash`; these shadow prices are used for the
+  daily guard even when Gemini's free quota applies. Verify provider pricing
+  and free-tier eligibility before deployment if terms change.

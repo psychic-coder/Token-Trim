@@ -1,7 +1,8 @@
 import { Resend } from "resend";
 import { NextResponse, type NextRequest } from "next/server";
 import { optimizeWorkloads } from "@/lib/cost-engine";
-import { prisma } from "@/lib/prisma";
+import { connectToDatabase } from "@/lib/mongodb";
+import { Report } from "@/models/Report";
 import { checkReportRateLimit } from "@/lib/report-rate-limit";
 import { createReportSchema } from "@/lib/report-schema";
 
@@ -168,23 +169,21 @@ export async function POST(request: NextRequest) {
 
   let report;
   try {
-    report = await prisma.report.create({
-      data: {
-        email: payload.email,
-        companyName: payload.companyName || null,
-        role: payload.role || null,
-        spendBand: payload.spendBand || null,
-        isPriceAlertOnly: payload.isPriceAlertOnly ?? false,
-        workloadJson: JSON.parse(JSON.stringify(payload.workload)),
-        resultsJson: JSON.parse(JSON.stringify(results)),
-        currentMonthlySpend: results.currentMonthlySpend,
-        optimizedMonthlySpend: results.optimizedMonthlySpend,
-        annualSavings: results.annualSavings,
-      },
-      select: { id: true },
+    await connectToDatabase();
+    report = await Report.create({
+      email: payload.email,
+      companyName: payload.companyName || null,
+      role: payload.role || null,
+      spendBand: payload.spendBand || null,
+      isPriceAlertOnly: payload.isPriceAlertOnly ?? false,
+      workload: payload.workload,
+      results,
+      currentMonthlySpend: results.currentMonthlySpend,
+      optimizedMonthlySpend: results.optimizedMonthlySpend,
+      annualSavings: results.annualSavings,
     });
   } catch (error) {
-    console.error("Could not save TokenTrim report.", {
+    console.error("Could not save TokenTrim report to MongoDB.", {
       errorName: error instanceof Error ? error.name : "UnknownError",
     });
     return jsonResponseError(
@@ -197,7 +196,7 @@ export async function POST(request: NextRequest) {
   const baseUrl = (
     process.env.NEXT_PUBLIC_APP_URL || request.nextUrl.origin
   ).replace(/\/+$/, "");
-  const reportUrl = `${baseUrl}/r/${report.id}`;
+  const reportUrl = `${baseUrl}/r/${report.slug}`;
   const topRecommendation = [...results.lines].sort(
     (left, right) =>
       right.currentMonthlySpend -
@@ -205,27 +204,22 @@ export async function POST(request: NextRequest) {
       (left.currentMonthlySpend - left.optimizedMonthlySpend),
   )[0];
   const apiKey = process.env.RESEND_API_KEY;
-  const sender = process.env.RESEND_FROM_EMAIL;
+  const sender = process.env.RESEND_FROM_EMAIL || "onboarding@resend.dev";
   let emailSent = false;
   let emailMessage: string;
 
   if (!apiKey) {
     emailMessage = "Report saved. Email delivery is not configured.";
-    if (process.env.NODE_ENV === "development") {
-      console.info(
-        "TokenTrim email delivery skipped (Resend is not configured).",
-        {
-          recipient: redactEmail(payload.email),
-          reportUrl,
-          currentMonthlySpend: results.currentMonthlySpend,
-          optimizedMonthlySpend: results.optimizedMonthlySpend,
-          annualSavings: results.annualSavings,
-        },
-      );
-    }
-  } else if (!sender) {
-    emailMessage =
-      "Report saved. Email delivery needs a verified RESEND_FROM_EMAIL address.";
+    console.info(
+      "TokenTrim email delivery skipped (Resend is not configured).",
+      {
+        recipient: redactEmail(payload.email),
+        reportUrl,
+        currentMonthlySpend: results.currentMonthlySpend,
+        optimizedMonthlySpend: results.optimizedMonthlySpend,
+        annualSavings: results.annualSavings,
+      },
+    );
   } else {
     const resend = new Resend(apiKey);
     const modelSwitch = topRecommendation
@@ -286,11 +280,11 @@ export async function POST(request: NextRequest) {
 
   return NextResponse.json(
     {
-      id: report.id,
+      id: report.slug,
       url: reportUrl,
       emailSent,
       message: emailMessage,
     },
-    { status: 201 },
+    { status: 200 },
   );
 }
