@@ -1,4 +1,4 @@
-# TokenTrim
+# Token Trim
 
 TokenTrim is a free LLM cost optimizer for Meterline. It estimates monthly
 spend across six providers and applies model selection, prompt caching, batch
