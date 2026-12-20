@@ -23,7 +23,7 @@ export const dynamic = "force-dynamic";
 const MAX_REQUEST_BODY_BYTES = 16_384;
 const GROQ_CHAT_COMPLETIONS_URL =
   "https://api.groq.com/openai/v1/chat/completions";
-const DEFAULT_GROQ_MODEL = "llama-3.3-70b-versatile";
+const DEFAULT_GROQ_MODEL = "qwen/qwen3.8-27b";
 const PROVIDER_TIMEOUT_MS = 10_000;
 
 type JsonBodyResult =
