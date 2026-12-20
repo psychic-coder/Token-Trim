@@ -17,7 +17,7 @@ npm run typecheck
 npm test
 ```
 
-> **Current local note (2026-12-20):** `npm run lint` and `npm run typecheck` both exit `0` locally. `npm test` currently fails at startup in this environment with `ERR_MODULE_NOT_FOUND: Cannot find package 'vite'` because `node_modules/vite` is missing from the local install. Run `npm ci` to restore `node_modules` before executing the suite.
+> **Current local note (2026-12-20):** All three CI checks pass locally (`npm run lint`, `npm run typecheck`, and `npm test` — 7 test files, 19 tests passed after adding the missing `vite` devDependency required by `vitest@5.1.2`).
 
 ## Test inventory
 
