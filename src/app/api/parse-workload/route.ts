@@ -21,9 +21,146 @@ import {
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 const MAX_REQUEST_BODY_BYTES = 16_384;
+const GROQ_CHAT_COMPLETIONS_URL =
+  "https://api.groq.com/openai/v1/chat/completions";
+const DEFAULT_GROQ_MODEL = "llama-3.3-70b-versatile";
+const PROVIDER_TIMEOUT_MS = 10_000;
 
 type JsonBodyResult =
   { ok: true; value: unknown } | { ok: false; reason: "too-large" | "invalid" };
+
+type ProviderResult =
+  | {
+      ok: true;
+      content: string;
+      inputTokens: number;
+      outputTokens: number;
+    }
+  | { ok: false };
+
+function isNonNegativeSafeInteger(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
+function aiUnavailable() {
+  return NextResponse.json(
+    { error: "AI_PARSER_UNAVAILABLE" },
+    { status: 422 },
+  );
+}
+
+async function callGroq(
+  apiKey: string,
+  payload: Record<string, unknown>,
+): Promise<ProviderResult> {
+  let response: Response;
+  try {
+    response = await fetch(GROQ_CHAT_COMPLETIONS_URL, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS),
+    });
+  } catch {
+    return { ok: false };
+  }
+
+  if (!response.ok) {
+    return { ok: false };
+  }
+
+  let body: unknown;
+  try {
+    body = await response.json();
+  } catch {
+    return { ok: false };
+  }
+
+  if (typeof body !== "object" || body === null) {
+    return { ok: false };
+  }
+
+  const record = body as {
+    choices?: unknown;
+    usage?: {
+      prompt_tokens?: unknown;
+      completion_tokens?: unknown;
+    };
+  };
+  const usage = record.usage;
+  if (
+    !usage ||
+    !isNonNegativeSafeInteger(usage.prompt_tokens) ||
+    !isNonNegativeSafeInteger(usage.completion_tokens)
+  ) {
+    return { ok: false };
+  }
+
+  const firstChoice = Array.isArray(record.choices)
+    ? (record.choices[0] as { message?: { content?: unknown } } | undefined)
+    : undefined;
+  const content = firstChoice?.message?.content;
+  if (typeof content !== "string") {
+    return { ok: false };
+  }
+
+  return {
+    ok: true,
+    content,
+    inputTokens: usage.prompt_tokens,
+    outputTokens: usage.completion_tokens,
+  };
+}
+
+async function callGemini(
+  apiKey: string,
+  userPrompt: string,
+  generationConfig: {
+    temperature: number;
+    maxOutputTokens: number;
+    responseMimeType: string;
+    responseJsonSchema: typeof WORKLOAD_RESPONSE_JSON_SCHEMA;
+    systemInstruction: string;
+  },
+): Promise<ProviderResult> {
+  const ai = new GoogleGenAI({
+    apiKey,
+    httpOptions: {
+      timeout: PROVIDER_TIMEOUT_MS,
+      retryOptions: { attempts: 1 },
+    },
+  });
+  let response;
+  try {
+    response = await ai.models.generateContent({
+      model: "gemini-2.5-flash",
+      contents: userPrompt,
+      config: generationConfig,
+    });
+  } catch {
+    return { ok: false };
+  }
+
+  const usage = response.usageMetadata;
+  const thoughtsTokenCount = usage?.thoughtsTokenCount ?? 0;
+  if (
+    !isNonNegativeSafeInteger(usage?.promptTokenCount) ||
+    !isNonNegativeSafeInteger(usage?.candidatesTokenCount) ||
+    !isNonNegativeSafeInteger(thoughtsTokenCount)
+  ) {
+    return { ok: false };
+  }
+
+  return {
+    ok: true,
+    content: response.text ?? "",
+    inputTokens: usage.promptTokenCount,
+    outputTokens: usage.candidatesTokenCount + thoughtsTokenCount,
+  };
+}
 
 async function readJsonBody(request: NextRequest): Promise<JsonBodyResult> {
   const contentLength = Number(request.headers.get("content-length"));
@@ -124,12 +261,10 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) {
-    return NextResponse.json(
-      { error: "AI_PARSER_UNAVAILABLE" },
-      { status: 422 },
-    );
+  const groqApiKey = process.env.GROQ_API_KEY?.trim() || undefined;
+  const geminiApiKey = process.env.GEMINI_API_KEY?.trim() || undefined;
+  if (!groqApiKey && !geminiApiKey) {
+    return aiUnavailable();
   }
 
   let guardStore;
@@ -162,7 +297,25 @@ export async function POST(request: NextRequest) {
   }
 
   const userPrompt = `Parse this workload description:\n<workload_description>\n${parsedBody.data.description}\n</workload_description>`;
-  const generationConfig = {
+  const groqPayload = groqApiKey
+    ? {
+        model: process.env.GROQ_MODEL?.trim() || DEFAULT_GROQ_MODEL,
+        temperature: 0,
+        max_tokens: MAX_COMPLETION_TOKENS,
+        response_format: { type: "json_object" },
+        messages: [
+          {
+            role: "system",
+            content: `${WORKLOAD_INTAKE_SYSTEM_PROMPT}\n\nJSON Schema:\n${JSON.stringify(WORKLOAD_RESPONSE_JSON_SCHEMA)}`,
+          },
+          {
+            role: "user",
+            content: userPrompt,
+          },
+        ],
+      }
+    : undefined;
+  const geminiGenerationConfig = {
     temperature: 0,
     maxOutputTokens: MAX_COMPLETION_TOKENS,
     responseMimeType: "application/json",
@@ -171,7 +324,13 @@ export async function POST(request: NextRequest) {
   };
   const dayKey = getUtcDayKey();
   const reservationNanoUsd = estimateRequestReservationNanoUsd(
-    JSON.stringify({ model: "gemini-2.5-flash", generationConfig, userPrompt }),
+    JSON.stringify(
+      groqPayload ?? {
+        model: "gemini-2.5-flash",
+        generationConfig: geminiGenerationConfig,
+        userPrompt,
+      },
+    ),
   );
   let reserved: boolean;
   try {
@@ -183,47 +342,11 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "DAILY_CAP_REACHED" }, { status: 503 });
   }
 
-  const ai = new GoogleGenAI({
-    apiKey,
-    httpOptions: {
-      timeout: 10_000,
-      retryOptions: { attempts: 1 },
-    },
-  });
-  let response;
-  try {
-    response = await ai.models.generateContent({
-      model: "gemini-2.5-flash",
-      contents: userPrompt,
-      config: generationConfig,
-    });
-  } catch {
-    try {
-      await guardStore.settleDailySpend(
-        dayKey,
-        reservationNanoUsd,
-        reservationNanoUsd,
-      );
-    } catch {
-      return unavailable("Could not settle the daily AI spend reservation.");
-    }
-    return NextResponse.json(
-      { error: "AI_PARSER_UNAVAILABLE" },
-      { status: 422 },
-    );
-  }
+  const result = groqApiKey
+    ? await callGroq(groqApiKey, groqPayload!)
+    : await callGemini(geminiApiKey!, userPrompt, geminiGenerationConfig);
 
-  const usage = response.usageMetadata;
-  if (
-    typeof usage?.promptTokenCount !== "number" ||
-    !Number.isSafeInteger(usage.promptTokenCount) ||
-    usage.promptTokenCount < 0 ||
-    typeof usage.candidatesTokenCount !== "number" ||
-    !Number.isSafeInteger(usage.candidatesTokenCount) ||
-    usage.candidatesTokenCount < 0 ||
-    !Number.isSafeInteger(usage.thoughtsTokenCount ?? 0) ||
-    (usage?.thoughtsTokenCount ?? 0) < 0
-  ) {
+  if (!result.ok) {
     try {
       await guardStore.settleDailySpend(
         dayKey,
@@ -233,15 +356,12 @@ export async function POST(request: NextRequest) {
     } catch {
       return unavailable("Could not settle the daily AI spend reservation.");
     }
-    return NextResponse.json(
-      { error: "AI_PARSER_UNAVAILABLE" },
-      { status: 422 },
-    );
+    return aiUnavailable();
   }
 
   const actualSpendNanoUsd = calculateUsageCostNanoUsd(
-    usage.promptTokenCount,
-    usage.candidatesTokenCount + (usage.thoughtsTokenCount ?? 0),
+    result.inputTokens,
+    result.outputTokens,
   );
   try {
     await guardStore.settleDailySpend(
@@ -253,20 +373,13 @@ export async function POST(request: NextRequest) {
     return unavailable("Could not settle the daily AI spend reservation.");
   }
 
-  const content = response.text;
-  if (!content) {
-    return NextResponse.json(
-      { error: "AI_PARSER_UNAVAILABLE" },
-      { status: 422 },
-    );
+  if (!result.content) {
+    return aiUnavailable();
   }
 
   try {
-    return NextResponse.json(parseWorkloadCompletion(content));
+    return NextResponse.json(parseWorkloadCompletion(result.content));
   } catch {
-    return NextResponse.json(
-      { error: "AI_PARSER_UNAVAILABLE" },
-      { status: 422 },
-    );
+    return aiUnavailable();
   }
 }
